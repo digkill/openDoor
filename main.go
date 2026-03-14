@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync"
 
 	"github.com/joho/godotenv"
 )
@@ -16,9 +17,11 @@ type Response struct {
 }
 
 var (
-	secretToken string
-	port       string
-	allowedIPs = []string{""} // или убери проверку IP
+	secretToken   string
+	port          string
+	allowedIPs    = []string{""}
+	pendingOpen   bool
+	pendingOpenMu sync.Mutex
 )
 
 func init() {
@@ -35,44 +38,50 @@ func init() {
 	}
 }
 
+func validateToken(token string) bool {
+	return token != "" && token == secretToken
+}
+
+// GET /check?token=... — ESP32 опрашивает, возвращает open: true только если есть pending
 func checkHandler(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
-
-	if token == "" || token != secretToken {
-		resp := Response{Open: false, Reason: "invalid token"}
-		json.NewEncoder(w).Encode(resp)
+	if !validateToken(token) {
+		json.NewEncoder(w).Encode(Response{Open: false, Reason: "invalid token"})
 		log.Printf("Invalid token from %s", r.RemoteAddr)
 		return
 	}
 
-	// Опционально: проверка IP (если хочешь)
-	// clientIP := r.RemoteAddr
-	// allowed := false
-	// for _, ip := range allowedIPs {
-	// 	if strings.HasPrefix(clientIP, ip) {
-	// 		allowed = true
-	// 		break
-	// 	}
-	// }
-	// if !allowed {
-	// 	resp := Response{Open: false, Reason: "ip not allowed"}
-	// 	json.NewEncoder(w).Encode(resp)
-	// 	return
-	// }
+	pendingOpenMu.Lock()
+	open := pendingOpen
+	if pendingOpen {
+		pendingOpen = false // одноразово — сбрасываем после выдачи
+	}
+	pendingOpenMu.Unlock()
 
-	// Можно добавить cooldown (не чаще 1 раза в 10 сек)
-	// static var lastOpen time.Time
-	// if time.Since(lastOpen) < 10*time.Second {
-	// 	resp := Response{Open: false, Reason: "too soon"}
-	// 	json.NewEncoder(w).Encode(resp)
-	// 	return
-	// }
-	// lastOpen = time.Now()
+	if open {
+		log.Printf("Open granted to ESP32 from %s", r.RemoteAddr)
+	}
+	json.NewEncoder(w).Encode(Response{Open: open})
+}
 
-	resp := Response{Open: true}
-	json.NewEncoder(w).Encode(resp)
+// POST /open?token=... — приложение/пользователь запрашивает открытие (ставит pending)
+func openHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	token := r.URL.Query().Get("token")
+	if !validateToken(token) {
+		json.NewEncoder(w).Encode(Response{Open: false, Reason: "invalid token"})
+		return
+	}
 
-	log.Printf("Door opened by %s", r.RemoteAddr)
+	pendingOpenMu.Lock()
+	pendingOpen = true
+	pendingOpenMu.Unlock()
+
+	log.Printf("Open requested from %s", r.RemoteAddr)
+	json.NewEncoder(w).Encode(Response{Open: true})
 }
 
 func main() {
@@ -81,8 +90,9 @@ func main() {
 	}
 
 	http.HandleFunc("/check", checkHandler)
+	http.HandleFunc("/open", openHandler)
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "ESP32 Door Opener API. Use /check?token=...")
+		fmt.Fprintln(w, "ESP32 Door Opener API\n\nGET /check?token=... — ESP32 опрашивает\nPOST /open?token=... — запрос на открытие")
 	})
 
 	log.Printf("Server starting on %s", port)
