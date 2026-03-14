@@ -10,11 +10,11 @@
 #include <HTTPClient.h>
 
 // === Настройки Wi-Fi ===
-const char* ssid     = "muza 2.4";
-const char* password = "s1h4sr39@nlwg43wd";
+const char* ssid     = "";
+const char* password = "";
 
 // === Настройки сервера ===
-const char* serverUrl = "http://212.67.8.211:8781/check?token=fvrbeuifhe3gf73esdd";
+const char* serverUrl = "/check?token=";
 
 // === Пин реле и датчика двери ===
 const int relayPin       = 5;   // GPIO5 → SIGN реле (active LOW)
