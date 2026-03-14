@@ -17,12 +17,22 @@ type Response struct {
 
 var (
 	secretToken string
-	allowedIPs  = []string{""} // или убери проверку IP
+	port       string
+	allowedIPs = []string{""} // или убери проверку IP
 )
 
 func init() {
 	godotenv.Load() // загружает .env в переменные окружения
 	secretToken = os.Getenv("SECRET_TOKEN")
+	if p := os.Getenv("PORT"); p != "" {
+		if p[0] != ':' {
+			port = ":" + p
+		} else {
+			port = p
+		}
+	} else {
+		port = ":8080"
+	}
 }
 
 func checkHandler(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +85,6 @@ func main() {
 		fmt.Fprintln(w, "ESP32 Door Opener API. Use /check?token=...")
 	})
 
-	port := ":8080" // или :80 если root
 	log.Printf("Server starting on %s", port)
 	log.Fatal(http.ListenAndServe(port, nil))
 }
